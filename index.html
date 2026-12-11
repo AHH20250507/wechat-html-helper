@@ -1238,7 +1238,11 @@ function newsTemplate(name, values) {
 function convertNewsHtml(html) {
   if (!html.trim()) throw new Error('请先上传或粘贴 HTML1');
   var doc = new DOMParser().parseFromString(html, 'text/html');
-  var outer = doc.querySelector('[data-role="outer"]');
+  var containers = Array.from(doc.querySelectorAll('[data-role="outer"]')).filter(function(node) {
+    return Array.from(node.children).some(function(child) { return child.tagName === 'SECTION' && child.hasAttribute('data-width') && child.querySelector('strong'); });
+  });
+  if (containers.length > 1) throw new Error('识别到多篇资讯推文，请每次只上传一篇 HTML1');
+  var outer = containers[0];
   if (!outer) throw new Error('未识别到资讯推文结构，请上传与示例相同的 HTML1');
   var cards = Array.from(outer.children).filter(function(node) {
     return node.tagName === 'SECTION' && node.querySelector('strong') && (node.hasAttribute('data-width') || Array.from(node.querySelectorAll('section')).some(function(section) { return section.style.lineHeight === '1.75em'; }));
@@ -1257,12 +1261,16 @@ function convertNewsHtml(html) {
     if (!title || !title.textContent.trim()) throw new Error('第 ' + (index + 1) + ' 条资讯缺少标题');
     var body = [], inline = '';
     function flushInline() {
+      inline = inline.replace(/^[\t\r\n]+|[\t\r\n]+$/g, '');
       if (inline.replace(/<br>/g, '').trim()) body.push(newsTemplate('paragraph', {text: inline}));
       inline = '';
     }
     function visit(node) {
       if (node === title) return;
-      if (node.nodeType === 3) { inline += escapeNewsText(node.textContent); return; }
+      if (node.nodeType === 3) {
+        if (node.textContent.trim() || !/[\r\n]/.test(node.textContent)) inline += escapeNewsText(node.textContent);
+        return;
+      }
       if (node.nodeType !== 1) return;
       var tag = node.tagName;
       if (['SCRIPT','STYLE','NOSCRIPT'].indexOf(tag) >= 0) return;
@@ -1285,7 +1293,7 @@ function convertNewsHtml(html) {
     var digits = String(index + 1).padStart(2, '0');
     var numberHtml = Array.from(digits).map(function(digit, i) { return '<strong' + (i ? ' title=""' : '') + '><span leaf="">' + digit + '</span></strong>'; }).join('');
     parts.push(newsTemplate('number', {id: 120300 + index, digits: numberHtml}));
-    parts.push(newsTemplate('card', {id: 120200 + index, title: escapeNewsText(title.textContent), body: body.join('')}));
+    parts.push(newsTemplate('card', {id: 120200 + index, title: escapeNewsText(title.textContent.replace(/^[\t\r\n]+|[\t\r\n]+$/g, '')), body: body.join('')}));
     parts.push(NEWS_TEMPLATES.gap);
   });
   parts.push(NEWS_TEMPLATES.footer);

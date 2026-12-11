@@ -221,6 +221,7 @@ button { border: none; cursor: pointer; transition: all .2s; }
     <button class="tab-btn active" onclick="switchTab('html')">1. HTML 编辑</button>
     <button class="tab-btn" onclick="switchTab('img')">2. 图片处理</button>
     <button class="tab-btn" onclick="switchTab('fuse')">3. 融合生成</button>
+    <button class="tab-btn" onclick="switchTab('news')">资讯推文转换</button>
   </div>
 
   <!-- ========== Pages Management (全局，所有 Tab 持续呈现) ========== -->
@@ -281,6 +282,34 @@ button { border: none; cursor: pointer; transition: all .2s; }
     </div>
     <div style="text-align:center;margin-bottom:20px;">
       <button class="btn-primary" style="padding:10px 32px;font-size:14px;border-radius:8px;" onclick="confirmHtml()">确认使用此 HTML</button>
+    </div>
+  </div>
+
+  <!-- ========== News conversion (independent of the three-step editor) ========== -->
+  <div class="tab-content" id="tab-news">
+    <div class="panel" style="padding:16px;margin-bottom:16px;">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <strong>资讯推文转换</strong>
+        <span style="font-size:13px;color:#86868b;flex:1;">HTML1 → HTML2 · 保留标题、正文与配图，转换为绿色资讯卡片</span>
+        <label class="file-upload-btn">上传 HTML1<input type="file" id="newsFileInput" accept=".html,.htm,.txt" onchange="importNewsFile(event)"></label>
+        <span id="newsFileName" class="file-name"></span>
+      </div>
+    </div>
+    <div class="editor-wrap">
+      <div class="panel">
+        <div class="panel-header"><label for="newsInput">HTML1 原文</label><button class="btn-primary" style="padding:5px 14px;font-size:12px;border-radius:6px;" onclick="runNewsConversion()">转换为 HTML2</button></div>
+        <textarea id="newsInput" style="height:320px;" placeholder="上传 HTML1 后自动转换，也可在此粘贴源代码…" oninput="invalidateNewsOutput()"></textarea>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><label for="newsOutput">HTML2 结果</label><button class="btn-secondary" style="padding:5px 12px;font-size:12px;border-radius:6px;" onclick="copyNewsOutput()">复制 HTML2</button></div>
+        <textarea id="newsOutput" readonly style="height:320px;" placeholder="转换后的 HTML2 将显示在这里"></textarea>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+      <span id="newsStatus" role="status" style="font-size:13px;color:#86868b;flex:1;"></span>
+      <button class="btn-secondary" onclick="clearNewsConversion()">清空转换</button>
+      <button class="btn-secondary" onclick="downloadNewsOutput()">下载 HTML2</button>
+      <button class="btn-primary" onclick="useNewsOutput()">用于 HTML 编辑</button>
     </div>
   </div>
 
@@ -1246,12 +1275,164 @@ function copySnippet(idx) {
 
 /* ===== Tab Switch ===== */
 function switchTab(name) {
-  var names = ['html','img','fuse'];
+  var names = ['html','img','fuse','news'];
   var idx = names.indexOf(name);
   document.querySelectorAll('.tab-btn').forEach(function(b, i) { b.classList.toggle('active', i === idx); });
-  ['tab-html','tab-img','tab-fuse'].forEach(function(id, i) {
+  ['tab-html','tab-img','tab-fuse','tab-news'].forEach(function(id, i) {
     document.getElementById(id).classList.toggle('active', (idx === i));
   });
+}
+
+var NEWS_TEMPLATES = {"number": "<section data-id=\"{{id}}\"><section style=\"margin: 10px auto;display: flex;justify-content: center;\"><section><section style=\"display: flex;justify-content: flex-end;margin: 0 0 -15px 0;\"><section style=\"width: 15px;box-sizing:border-box;\"><svg style=\"display: block;transform: rotateY(180deg);-webkit-transform: rotateY(180deg);-moz-transform: rotateY(180deg);-o-transform: rotateY(180deg);\" viewbox=\"0 0 40.28 53.83\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M408.52,452.1a51.12,51.12,0,0,1,36.38-50.87\" style=\"fill:none;stroke:#fabb11;stroke-miterlimit:10;stroke-width:6px;\" transform=\"translate(-405.5 -398.36)\"></path></svg></section></section><section style=\"padding: 0px 8px;box-sizing: border-box;\"><section style=\"font-size: 16px;color: #ffffff;background-color: #26b240;width: 35px;height: 35px;border-radius: 100%;text-align: center;line-height: 35px;box-sizing:border-box;\">{{digits}}</section></section><section style=\"display: flex;justify-content: flex-start;margin: -15px 0 0;\"><section style=\"width: 15px;box-sizing:border-box;\"><svg style=\"display: block;transform: rotateY(180deg);-webkit-transform: rotateY(180deg);-moz-transform: rotateY(180deg);-o-transform: rotateY(180deg);\" viewbox=\"0 0 40.28 53.83\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M442.75,398.46a51.12,51.12,0,0,1-36.38,50.87\" style=\"fill:none;stroke:#fabb11;stroke-miterlimit:10;stroke-width:6px;\" transform=\"translate(-405.5 -398.36)\"></path></svg></section></section></section></section></section>", "card": "<section data-id=\"{{id}}\" data-width=\"94%\" style=\"margin-left: auto;margin-right: auto;width: 94%;flex: 0 0 94%;max-width: 100% !important;box-sizing:border-box;\"><section style=\"margin: 10px auto;\"><section style=\"background-color: #26b240;display: flex;justify-content: flex-start;padding: 10px 0px;box-sizing: border-box;\"><section style=\"display: flex;align-items: center;\"><section style=\"width: 7px;height: 7px;background-color: #fabb11;border-radius: 100%;margin: 0px 0px 0px 10px;overflow: hidden;box-sizing:border-box;\"><p><span leaf=\"\"><br/></span></p></section><section style=\"width: 7px;height: 7px;background-color: #89ddd0;border-radius: 100%;margin: 0px 0px 0px 10px;overflow: hidden;box-sizing:border-box;\"><p><span leaf=\"\"><br/></span></p></section><section style=\"width: 7px;height: 7px;background-color: #fafffa;border-radius: 100%;margin: 0px 0px 0px 10px;overflow: hidden;box-sizing:border-box;\"><p><span leaf=\"\"><br/></span></p></section></section></section><section style=\"background-color: #fafffa;\"><section style=\"padding: 20px 15px 0px;box-sizing: border-box;\"><p style=\"margin-top: -13px;line-height: 2em;\"><strong style=\"caret-color: red;letter-spacing: 1.5px;font-size: 19px;line-height: 1.79em;overflow-wrap: break-word !important;\"><span style=\"color: #262626;white-space: pre-wrap;overflow-wrap: break-word !important;\"><span style='outline: 0px;max-width: 100%;visibility: visible;overflow-wrap: break-word !important;font-family:微软雅黑, \"Microsoft YaHei\";'><strong style=\"outline: 0px;max-width: 100%;visibility: visible;overflow-wrap: break-word !important;\"><span leaf=\"\">{{title}}</span></strong></span></span></strong></p><p style=\"margin-top: -13px;line-height: 2em;\"><span leaf=\"\"><br/></span></p>{{body}}</section><section style=\"display: flex;justify-content: flex-end;transform: translateZ(10px);-webkit-transform: translateZ(10px);-moz-transform: translateZ(10px);-o-transform: translateZ(10px);\"><section><section style=\"width: 0px;height: 1px;border-right: 15px solid transparent;border-top: 15px solid #26b240;overflow: hidden;box-sizing:border-box;\"><p><span leaf=\"\"><br/></span></p></section><section style=\"width: 0;height: 1px;border-left: 15px solid transparent;border-bottom: 15px solid #fafffa;margin: -15px 0 0;box-sizing:border-box;\"><p><span leaf=\"\"><br/></span></p></section></section></section></section></section></section>", "paragraph": "<p style=\"text-align:justify;line-height: 2em;\"><span style='max-inline-size: 100%;margin: 0px;padding: 0px;box-sizing: border-box !important;overflow-wrap: break-word !important;cursor: text;color: #262626;text-align: justify;white-space: pre-wrap;line-height: 2em;font-size: 15px;letter-spacing: 1px;display: inline !important;font-family:微软雅黑, \"Microsoft YaHei\";'><span leaf=\"\">{{text}}</span></span></p>", "image": "<p style=\"text-align:center;line-height: 2em;\"><span leaf=\"\"><img src=\"{{src}}\" style=\"width:100%;vertical-align:baseline;box-sizing:border-box;max-width:100% !important;\"/></span></p>", "header": "<section nodeleaf=\"\" style=\"text-align:center;\"><img class=\"rich_pages wxw-img\" data-aistatus=\"1\" src=\"https://mmbiz.qpic.cn/mmbiz_gif/lfic4S7GicgmD0Ot7hgOUpfofRwogPQoaTUSkOXicuTWeETNsjdZWSyQflaVfKqAo0zakN2K0ia7PBuxj8FfG4XHNQ/640?wx_fmt=gif\" style=\"width:100%;vertical-align:baseline;box-sizing:border-box;max-width:100% !important;\"/></section>", "gap": "<section data-role=\"paragraph\"><p><span leaf=\"\"><br/></span></p></section>", "footer": "<section data-role=\"paragraph\"><section nodeleaf=\"\" style=\"text-align:center;\"><img class=\"rich_pages wxw-img\" data-aistatus=\"1\" src=\"https://mmbiz.qpic.cn/sz_mmbiz_jpg/lfic4S7GicgmCibzqTlnDyYSRq4Fy8iaVqxpKW0GQ9IZTuvqRwASdM7K3QSibWURDTssLy7Tkr9BeTDeZnXibp1qchzA/640?wx_fmt=jpeg\" style=\"outline:0px;text-align:center;font-size:17px;letter-spacing:0.034em;width:100%;vertical-align:baseline;visibility:visible !important;box-sizing:border-box;max-width:100% !important;font-family:mp-quote, -apple-system-font, BlinkMacSystemFont, Arial, sans-serif;\"/></section></section>"};
+/* ===== News article format conversion (HTML1 → HTML2) ===== */
+function escapeNewsText(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function newsTemplate(name, values) {
+  return NEWS_TEMPLATES[name].replace(/\{\{(\w+)\}\}/g, function(_, key) { return values[key] === undefined ? '' : values[key]; });
+}
+function convertNewsHtml(html) {
+  if (!html.trim()) throw new Error('请先上传或粘贴 HTML1');
+  var doc = new DOMParser().parseFromString(html, 'text/html');
+  var outer = doc.querySelector('[data-role="outer"]');
+  if (!outer) throw new Error('未识别到资讯推文结构，请上传与示例相同的 HTML1');
+  var cards = Array.from(outer.children).filter(function(node) {
+    return node.tagName === 'SECTION' && node.querySelector('strong') && (node.hasAttribute('data-width') || Array.from(node.querySelectorAll('section')).some(function(section) { return section.style.lineHeight === '1.75em'; }));
+  });
+  if (!cards.length) throw new Error('未找到 HTML1 的资讯卡片（91% 蓝色卡片），未执行转换');
+  var result = doc.createElement('div');
+  result.className = 'rich_media_content js_underline_content autoTypeSetting24psection';
+  result.id = 'js_content';
+  var parts = [NEWS_TEMPLATES.header, NEWS_TEMPLATES.gap];
+  var imageCount = 0;
+  cards.forEach(function(card, index) {
+    if (card.getAttribute('data-width') !== '91%') throw new Error('第 ' + (index + 1) + ' 条资讯不是支持的 91% 蓝色卡片，未执行转换');
+    var content = Array.from(card.querySelectorAll('section')).find(function(section) { return section.style.lineHeight === '1.75em'; });
+    if (!content) throw new Error('第 ' + (index + 1) + ' 条资讯的正文结构无法识别，未执行转换');
+    var title = content.querySelector('p');
+    if (!title || !title.textContent.trim()) throw new Error('第 ' + (index + 1) + ' 条资讯缺少标题');
+    var body = [], inline = '';
+    function flushInline() {
+      if (inline.replace(/<br>/g, '').trim()) body.push(newsTemplate('paragraph', {text: inline}));
+      inline = '';
+    }
+    function visit(node) {
+      if (node === title) return;
+      if (node.nodeType === 3) { inline += escapeNewsText(node.textContent); return; }
+      if (node.nodeType !== 1) return;
+      var tag = node.tagName;
+      if (['SCRIPT','STYLE','NOSCRIPT'].indexOf(tag) >= 0) return;
+      if (tag === 'BR') { inline += '<br>'; return; }
+      if (tag === 'IMG') {
+        flushInline();
+        var src = node.getAttribute('src') || node.getAttribute('data-src') || '';
+        if (!/^https?:\/\//i.test(src) && !/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src)) throw new Error('第 ' + (index + 1) + ' 条资讯的图片地址无效');
+        body.push(newsTemplate('image', {src: escapeNewsText(src)})); imageCount++; return;
+      }
+      if (['P','SECTION','DIV','SPAN','STRONG','B','EM','I','U','S','SMALL'].indexOf(tag) < 0) throw new Error('第 ' + (index + 1) + ' 条资讯包含暂不支持的 ' + tag.toLowerCase() + ' 节点，未执行转换');
+      var block = ['P','SECTION','DIV'].indexOf(tag) >= 0;
+      if (block) flushInline();
+      Array.from(node.childNodes).forEach(visit);
+      if (block) flushInline();
+    }
+    Array.from(content.childNodes).forEach(visit);
+    flushInline();
+    if (!body.length) throw new Error('第 ' + (index + 1) + ' 条资讯没有正文或配图');
+    var digits = String(index + 1).padStart(2, '0');
+    var numberHtml = Array.from(digits).map(function(digit, i) { return '<strong' + (i ? ' title=""' : '') + '><span leaf="">' + digit + '</span></strong>'; }).join('');
+    parts.push(newsTemplate('number', {id: 120300 + index, digits: numberHtml}));
+    parts.push(newsTemplate('card', {id: 120200 + index, title: escapeNewsText(title.textContent), body: body.join('')}));
+    parts.push(NEWS_TEMPLATES.gap);
+  });
+  parts.push(NEWS_TEMPLATES.footer);
+  var wrapper = doc.createElement('section');
+  wrapper.setAttribute('data-role', 'outer'); wrapper.setAttribute('label', 'edit by 135editor');
+  // Only trusted layout templates and escaped source text/URLs reach this inert document.
+  wrapper.innerHTML = parts.join('');
+  result.appendChild(wrapper);
+  return {html: result.outerHTML, count: cards.length, images: imageCount};
+}
+function readNewsEditor() {
+  return {input: document.getElementById('newsInput').value, output: document.getElementById('newsOutput').value, fileName: document.getElementById('newsFileName').textContent, status: document.getElementById('newsStatus').textContent};
+}
+function applyNewsEditor(news) {
+  document.getElementById('newsInput').value = news.input || '';
+  document.getElementById('newsOutput').value = news.output || '';
+  document.getElementById('newsFileName').textContent = news.fileName || '';
+  document.getElementById('newsStatus').textContent = news.status || '';
+}
+function saveNewsEditor() { getCurrentPage().news = readNewsEditor(); savePages(); }
+function invalidateNewsOutput() {
+  var p = getCurrentPage(); p.newsReadVersion = (p.newsReadVersion || 0) + 1;
+  document.getElementById('newsOutput').value = '';
+  document.getElementById('newsStatus').textContent = '';
+  saveNewsEditor();
+}
+function runNewsConversion() {
+  try {
+    var converted = convertNewsHtml(document.getElementById('newsInput').value);
+    document.getElementById('newsOutput').value = converted.html;
+    document.getElementById('newsStatus').textContent = '已转换 ' + converted.count + ' 条资讯 · 保留 ' + converted.images + ' 张配图';
+  } catch(error) {
+    document.getElementById('newsOutput').value = '';
+    document.getElementById('newsStatus').textContent = error.message;
+    showToast(error.message);
+  }
+  saveNewsEditor();
+}
+function importNewsFile(event) {
+  var file = event.target.files[0]; event.target.value = '';
+  if (!file) return;
+  var owner = getCurrentPage();
+  var revision = owner.newsReadVersion = (owner.newsReadVersion || 0) + 1;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    if (pages.indexOf(owner) < 0 || owner.newsReadVersion !== revision) return;
+    var news = {input: e.target.result, output: '', fileName: file.name, status: ''};
+    try {
+      var result = convertNewsHtml(news.input);
+      news.output = result.html;
+      news.status = '已转换 ' + result.count + ' 条资讯 · 保留 ' + result.images + ' 张配图';
+    } catch(error) { news.status = error.message; }
+    owner.news = news;
+    if (currentPageId === owner.id) applyNewsEditor(news);
+    savePages();
+  };
+  reader.onerror = function() {
+    if (pages.indexOf(owner) < 0 || owner.newsReadVersion !== revision) return;
+    owner.news = owner.news || {};
+    owner.news.status = '文件读取失败，请重新上传';
+    if (currentPageId === owner.id) document.getElementById('newsStatus').textContent = owner.news.status;
+    savePages();
+  };
+  reader.readAsText(file, 'UTF-8');
+}
+function getNewsOutput() {
+  var output = document.getElementById('newsOutput').value;
+  if (!output) showToast('请先转换 HTML1');
+  return output;
+}
+function copyNewsOutput() { var output = getNewsOutput(); if (output) copyText(output); }
+function downloadNewsOutput() {
+  var output = getNewsOutput(); if (!output) return;
+  var blob = new Blob(['\ufeff', output], {type:'text/html;charset=utf-8'});
+  var url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url;
+  link.download = (document.getElementById('newsFileName').textContent.replace(/\.(html?|txt)$/i, '') || '资讯推文') + '-HTML2.html';
+  link.click(); setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+function clearNewsConversion() {
+  var owner = getCurrentPage(); owner.newsReadVersion = (owner.newsReadVersion || 0) + 1;
+  applyNewsEditor({}); saveNewsEditor();
+}
+function useNewsOutput() {
+  var output = getNewsOutput(); if (!output) return;
+  if (document.getElementById('input').value.trim() && !confirm('用 HTML2 替换本页的 HTML 编辑内容？')) return;
+  document.getElementById('input').value = output;
+  document.getElementById('output').textContent = '';
+  document.getElementById('stats').textContent = '';
+  getCurrentPage().input = output; getCurrentPage().confirmed = ''; state.html = '';
+  savePages(); switchTab('html'); window.scrollTo({top:0, behavior:'instant'});
 }
 
 /* ===== Pages Management (多页面) ===== */
@@ -1301,6 +1482,7 @@ function captureCurrentPage() {
   var p = getCurrentPage();
   if (!p) return;
   clearTimeout(pageSaveTimer);
+  p.news = readNewsEditor();
   p.input = document.getElementById('input').value;
   p.append = document.getElementById('appendInput').value;
   p.appendEnabled = document.getElementById('appendToggle').checked;
@@ -1323,6 +1505,7 @@ function captureCurrentPage() {
 }
 
 function applyPageToEditor(p) {
+  applyNewsEditor(p.news || {});
   document.getElementById('input').value = p.input || '';
   document.getElementById('appendInput').value = p.append || '';
   document.getElementById('appendToggle').checked = !!p.appendEnabled;
@@ -1362,6 +1545,8 @@ function addPage() {
   applyPageToEditor(p);
   savePages();
   renderPageList();
+  switchTab('html');
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   showToast('已新增页面「' + p.title + '」');
 }
 
